@@ -133,6 +133,16 @@
   .approve-row{display:flex;gap:9px}
   .btn-approve{background:var(--done);color:#fff;font-weight:600;padding:9px 15px;border-radius:9px;font-size:13px;flex:1}
   .btn-reject{background:#fff;color:var(--blocked);border:1px solid #f3b6b8;font-weight:600;padding:9px 15px;border-radius:9px;font-size:13px;flex:1}
+  .btn-sm.danger{background:#e5484d}
+  .del-task-wrap{margin-top:22px;padding-top:14px;border-top:1px solid var(--border)}
+  .btn-del-task{color:#e5484d;background:#fff;border:1px solid #f3b6b8;font-weight:600;padding:8px 13px;border-radius:9px;font-size:12.5px}
+  .btn-del-task:hover{background:#fdecec}
+  .chkline{position:relative}
+  .chkline .chk-acts{margin-left:auto;display:flex;gap:4px;opacity:0;transition:opacity .12s}
+  .chkline:hover .chk-acts{opacity:1}
+  .chk-acts button{width:24px;height:24px;border-radius:6px;color:var(--faint);font-size:12px;background:transparent}
+  .chk-acts button:hover{background:#f0f0f4;color:var(--ink)}
+  .chk-edit{flex:1;border:1px solid var(--accent);border-radius:7px;padding:4px 8px;font-size:13.5px;font-family:inherit}
   .done-banner{background:#eafaf2;border:1px solid #b9ead0;color:#0f7a4d;border-radius:11px;padding:11px 13px;font-size:13px;font-weight:600;margin:16px 0}
   .block-banner{background:#fdf0f0;border:1px solid #f3b6b8;color:var(--blocked);border-radius:11px;padding:11px 13px;font-size:12.5px;margin:16px 0}
   .dep-row{display:flex;align-items:center;gap:8px;font-size:13px;padding:3px 0;width:100%}
@@ -236,6 +246,18 @@ function askModal(title, placeholder, value){
     el('modalCancel').onclick=()=>close(null);
     ov.onclick=(e)=>{if(e.target===ov)close(null);};
     inp.onkeydown=(e)=>{if(e.key==='Enter')close(inp.value.trim()||null);if(e.key==='Escape')close(null);};
+  });
+}
+function confirmModal(title, okLabel){
+  return new Promise(res=>{
+    const ov=el('modalOv'), inp=el('modalInput'), ok=el('modalOk');
+    el('modalTitle').textContent=title; inp.style.display='none';
+    const prev=ok.textContent; ok.textContent=okLabel||'Excluir'; ok.classList.add('danger');
+    ov.classList.add('show');
+    const close=(v)=>{ov.classList.remove('show');inp.style.display='';ok.textContent=prev;ok.classList.remove('danger');el('modalOk').onclick=null;el('modalCancel').onclick=null;ov.onclick=null;res(v);};
+    el('modalOk').onclick=()=>close(true);
+    el('modalCancel').onclick=()=>close(false);
+    ov.onclick=(e)=>{if(e.target===ov)close(false);};
   });
 }
 let rtChannel=null;
@@ -490,11 +512,12 @@ async function openTask(id){
     ${action}
     <div class="sec-title">Checklist · ${done}/${t.chk.length}</div>
     ${t.chk.length?`<div class="cbar"><i style="width:${pct}%"></i></div>`:""}
-    <div id="chkList">${t.chk.map(c=>`<div class="chkline ${c.is_done?'done':''}"><div class="chkbox" data-chk="${c.id}" data-done="${c.is_done}">${c.is_done?'✓':''}</div><span>${esc(c.content)}</span></div>`).join("")}</div>
+    <div id="chkList">${t.chk.map(c=>`<div class="chkline ${c.is_done?'done':''}"><div class="chkbox" data-chk="${c.id}" data-done="${c.is_done}">${c.is_done?'✓':''}</div><span class="chk-txt">${esc(c.content)}</span><span class="chk-acts"><button data-chkedit="${c.id}" title="Renomear">✎</button><button data-chkdel="${c.id}" title="Excluir">✕</button></span></div>`).join("")}</div>
     <div class="inline-add"><input id="chkNew" placeholder="Novo item do checklist"><button class="btn-ghost" id="chkAdd">Add</button></div>
     <div class="sec-title">Comentários</div>
     <div id="cmts">${(comments||[]).map(c=>`<div class="comment"><div class="av" style="width:28px;height:28px;background:${avColor(c.author_id)}">${initials(nameOf(c.author_id))}</div><div><div><span class="who">${esc(nameOf(c.author_id))}</span><span class="when">${new Date(c.created_at).toLocaleDateString('pt-BR')}</span></div><div class="txt">${esc(c.body)}</div></div></div>`).join("")||'<span style="color:var(--faint);font-size:13px">Nenhum comentário.</span>'}</div>
-    <div class="inline-add"><input id="cmtNew" placeholder="Escreva um comentário…"><button class="btn-ghost" id="cmtAdd">Enviar</button></div>`;
+    <div class="inline-add"><input id="cmtNew" placeholder="Escreva um comentário…"><button class="btn-ghost" id="cmtAdd">Enviar</button></div>
+    ${resp&&resp.user_id===ME.id?`<div class="del-task-wrap"><button class="btn-del-task" id="btnDelTask">🗑 Excluir tarefa</button></div>`:''}`;
 
   el('overlay').classList.add('show'); el('panel').classList.add('show');
   const R=async()=>{await loadTasks();render();openTask(id);};
@@ -510,6 +533,24 @@ async function openTask(id){
   el('panelBody').querySelectorAll('[data-dep]').forEach(x=>x.onclick=async()=>{await sb.from('task_dependencies').delete().eq('task_id',id).eq('depends_on_task_id',x.dataset.dep);await R();});
   el('panelBody').querySelectorAll('[data-chk]').forEach(x=>x.onclick=async()=>{await sb.from('checklist_items').update({is_done:x.dataset.done!=='true'}).eq('id',x.dataset.chk);await R();});
   el('chkAdd').onclick=async()=>{const v=el('chkNew').value.trim();if(!v)return;await sb.from('checklist_items').insert({task_id:id,content:v,position:t.chk.length});await R();};
+  el('panelBody').querySelectorAll('[data-chkdel]').forEach(x=>x.onclick=async()=>{
+    const ok=await confirmModal('Excluir este item do checklist?','Excluir'); if(!ok)return;
+    await sb.from('checklist_items').delete().eq('id',x.dataset.chkdel); await R();});
+  el('panelBody').querySelectorAll('[data-chkedit]').forEach(x=>x.onclick=()=>{
+    const cid=x.dataset.chkedit, item=t.chk.find(c=>c.id===cid); if(!item)return;
+    const line=x.closest('.chkline'), txt=line.querySelector('.chk-txt'); if(!txt)return;
+    const inp=document.createElement('input'); inp.className='chk-edit'; inp.value=item.content;
+    txt.replaceWith(inp); inp.focus(); inp.select();
+    let saved=false;
+    const save=async()=>{if(saved)return;saved=true;const v=inp.value.trim();if(v&&v!==item.content){await sb.from('checklist_items').update({content:v}).eq('id',cid);}await R();};
+    inp.onkeydown=(e)=>{if(e.key==='Enter'){e.preventDefault();save();}if(e.key==='Escape'){saved=true;R();}};
+    inp.onblur=save;});
+  if(el('btnDelTask'))el('btnDelTask').onclick=async()=>{
+    const ok=await confirmModal(`Excluir "${t.title}"? Esta ação não pode ser desfeita.`,'Excluir'); if(!ok)return;
+    const {error,count}=await sb.from('tasks').delete({count:'exact'}).eq('id',id);
+    if(error){toast(error.message);return;}
+    if(count===0){toast('Sem permissão para excluir.');return;}
+    closePanel(); await loadTasks(); render(); toast('Tarefa excluída');};
   el('cmtAdd').onclick=async()=>{const v=el('cmtNew').value.trim();if(!v)return;await sb.from('comments').insert({task_id:id,author_id:ME.id,body:v});await R();};
   if(el('btnApprove'))el('btnApprove').onclick=async()=>{await sb.from('task_validations').insert({task_id:id,validator_id:ME.id,result:'aprovada'});await sb.from('tasks').update({status:'concluida'}).eq('id',id);await R();toast('Aprovada ✓');};
   if(el('btnReject'))el('btnReject').onclick=async()=>{const c=(await askModal('Reprovar — devolutiva','Motivo da reprova'))||'';await sb.from('task_validations').insert({task_id:id,validator_id:ME.id,result:'reprovada',comment:c});await sb.from('tasks').update({status:'em_andamento'}).eq('id',id);if(c)await sb.from('comments').insert({task_id:id,author_id:ME.id,body:'Reprovada: '+c});await R();toast('Reprovada');};
