@@ -72,14 +72,20 @@
   .content{flex:1;overflow:auto;padding:18px 20px}
 
   .board{display:flex;gap:14px;align-items:flex-start;min-height:100%}
-  .col{width:285px;flex-shrink:0;background:#f2f3f6;border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:9px}
+  .col{width:285px;flex-shrink:0;background:#f2f3f6;border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:9px;transition:background .15s,outline-color .15s;outline:2px dashed transparent;outline-offset:-3px}
+  .col.over{background:var(--accent-soft);outline-color:var(--accent)}
   .col-head{display:flex;align-items:center;gap:8px;padding:4px 6px 2px}
   .col-head .dot{width:9px;height:9px;border-radius:3px}
   .col-head h3{font-size:13px;font-weight:700}
-  .col-head .n{color:var(--faint);font-weight:600;font-size:12px}
-  .card{background:#fff;border:1px solid var(--border);border-radius:11px;padding:11px;box-shadow:var(--shadow);display:flex;flex-direction:column;gap:8px;cursor:pointer;transition:.12s}
-  .card:hover{border-color:#d8d4ff;transform:translateY(-1px);box-shadow:var(--shadow-lg)}
-  .card.drag{opacity:.4}
+  .col-head .n{color:var(--faint);font-weight:600;font-size:12px;transition:color .15s}
+  .col.over .col-head .n{color:var(--accent-ink)}
+  .card{background:#fff;border:1px solid var(--border);border-radius:11px;padding:11px;box-shadow:var(--shadow);display:flex;flex-direction:column;gap:8px;cursor:grab;transition:transform .12s,box-shadow .12s,border-color .12s;animation:cardIn .18s ease both}
+  .card:hover{border-color:#e6d28f;transform:translateY(-1px);box-shadow:var(--shadow-lg)}
+  .card:active{cursor:grabbing}
+  .card.drag{opacity:.35;transform:rotate(1.5deg)}
+  .card.moved{animation:cardPop .4s ease}
+  @keyframes cardIn{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:none}}
+  @keyframes cardPop{0%{transform:scale(1)}35%{transform:scale(1.045);box-shadow:0 10px 26px rgba(198,167,28,.3)}100%{transform:scale(1)}}
   .card .ct{font-size:13.5px;font-weight:600;line-height:1.35}
   .card .meta{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
   .pill{font-size:11px;font-weight:600;padding:2px 8px;border-radius:7px;display:inline-flex;align-items:center;gap:4px}
@@ -276,6 +282,7 @@ function subscribeRealtime(){
 }
 
 let ME=null, WS=null, MEMBERS=[], PROJECTS=[], CURPROJ=null, LISTS=[], TASKS=[], VIEW={type:'board',mode:'board'};
+let lastMoved=null;
 
 /* ---------- AUTH ---------- */
 let signup=false;
@@ -373,11 +380,19 @@ async function loadTasks(){
 }
 const listIdsOfProj=(pid)=>LISTS.filter(l=>l.project_id===pid).map(l=>l.id);
 const nameOf=(uid)=>{const m=MEMBERS.find(x=>x.id===uid);return m?m.full_name:'?';};
+async function editMyName(){
+  const n=await askModal('Seu nome de exibição','Como você aparece para a equipe',ME.full_name);
+  if(!n||!n.trim()||n.trim()===ME.full_name)return;
+  const {error}=await sb.from('profiles').update({full_name:n.trim()}).eq('id',ME.id);
+  if(error){toast(error.message);return;}
+  ME.full_name=n.trim(); await loadAll(); renderShell(); render(); toast('Nome atualizado ✓');
+}
 
 /* ---------- RENDER ---------- */
 function renderShell(){
   el('wsName').textContent=WS.name;
   el('meName').textContent=ME.full_name;
+  el('meName').title='Clique para editar seu nome';el('meName').style.cursor='pointer';el('meName').onclick=editMyName;
   el('meAv').style.background=avColor(ME.id); el('meAv').textContent=initials(ME.full_name);
   el('projList').innerHTML=PROJECTS.map(p=>`<button class="nav-item" data-proj="${p.id}"><span class="dot" style="background:${p.color||'#2f7bff'}"></span>${esc(p.name)}</button>`).join("");
   el('projList').querySelectorAll('[data-proj]').forEach(b=>b.onclick=()=>{VIEW={type:'board',mode:VIEW.mode};CURPROJ=b.dataset.proj;render();});
@@ -399,7 +414,7 @@ function cardHTML(t){
   const chk=t.chk.length?`<span class="checkmini">☑ ${done}/${t.chk.length}</span>`:"";
   const avs=t.assignees.slice(0,3).map(a=>`<div class="av" style="background:${avColor(a.user_id)}" title="${esc(nameOf(a.user_id))}">${initials(nameOf(a.user_id))}</div>`).join("");
   const due=t.due_date?`<span class="pill date">📅 ${fmtDate(t.due_date)}</span>`:"";
-  return `<div class="card" draggable="true" data-id="${t.id}">
+  return `<div class="card${t.id===lastMoved?' moved':''}" draggable="true" data-id="${t.id}">
     <div class="ct">${esc(t.title)}</div>
     <div class="meta">${b}${due}</div>
     <div class="foot">${chk}<div class="avatars">${avs}</div></div></div>`;
@@ -415,13 +430,19 @@ function renderBoard(){
     </div>`;}).join("")+`</div>`;
   el('content').querySelectorAll('.card').forEach(c=>{
     c.onclick=()=>openTask(c.dataset.id);
-    c.ondragstart=e=>{e.dataTransfer.setData('id',c.dataset.id);c.classList.add('drag');};
-    c.ondragend=()=>c.classList.remove('drag');
+    c.ondragstart=e=>{e.dataTransfer.setData('id',c.dataset.id);e.dataTransfer.effectAllowed='move';setTimeout(()=>c.classList.add('drag'),0);};
+    c.ondragend=()=>{c.classList.remove('drag');el('content').querySelectorAll('.col.over').forEach(x=>x.classList.remove('over'));};
   });
   el('content').querySelectorAll('.col').forEach(col=>{
-    col.ondragover=e=>e.preventDefault();
-    col.ondrop=async e=>{e.preventDefault();const id=e.dataTransfer.getData('id');await changeStatus(id,col.dataset.status);};
+    col.ondragover=e=>{e.preventDefault();e.dataTransfer.dropEffect='move';
+      el('content').querySelectorAll('.col.over').forEach(x=>{if(x!==col)x.classList.remove('over');});
+      col.classList.add('over');};
+    col.ondragleave=e=>{if(!col.contains(e.relatedTarget))col.classList.remove('over');};
+    col.ondrop=async e=>{e.preventDefault();col.classList.remove('over');
+      const id=e.dataTransfer.getData('id'); if(!id)return;
+      lastMoved=id; await changeStatus(id,col.dataset.status);};
   });
+  if(lastMoved){const mc=el('content').querySelector('.card.moved'); setTimeout(()=>{lastMoved=null;mc&&mc.classList.remove('moved');},500);}
   const qa=el('quickAdd'); if(qa) qa.onclick=newTask;
 }
 function renderList(){
