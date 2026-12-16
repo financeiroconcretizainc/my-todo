@@ -53,6 +53,10 @@
   .nav-item.active{background:var(--accent-soft);color:var(--accent-ink);font-weight:600}
   .nav-item .dot{width:9px;height:9px;border-radius:3px;flex-shrink:0}
   .nav-item .ico{width:17px;text-align:center;opacity:.75}
+  .nav-item .pname{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}
+  .nav-item .proj-del{margin-left:auto;color:var(--faint);opacity:0;font-size:12px;line-height:1;padding:3px 5px;border-radius:5px;flex-shrink:0;transition:opacity .12s}
+  .nav-item:hover .proj-del{opacity:1}
+  .nav-item .proj-del:hover{color:var(--blocked);background:#fdecec}
   .badge-count{margin-left:auto;background:#eceef3;color:var(--muted);border-radius:10px;font-size:11px;font-weight:600;padding:1px 7px}
   .sb-foot{margin-top:auto;padding:10px 12px;display:flex;align-items:center;gap:9px;border-top:1px solid var(--border)}
   .sb-foot .logout{margin-left:auto;color:var(--faint);font-size:12px}
@@ -394,8 +398,22 @@ function renderShell(){
   el('meName').textContent=ME.full_name;
   el('meName').title='Clique para editar seu nome';el('meName').style.cursor='pointer';el('meName').onclick=editMyName;
   el('meAv').style.background=avColor(ME.id); el('meAv').textContent=initials(ME.full_name);
-  el('projList').innerHTML=PROJECTS.map(p=>`<button class="nav-item" data-proj="${p.id}"><span class="dot" style="background:${p.color||'#2f7bff'}"></span>${esc(p.name)}</button>`).join("");
+  const isAdmin=MEMBERS.find(m=>m.id===ME.id)?.role==='admin';
+  el('projList').innerHTML=PROJECTS.map(p=>`<button class="nav-item proj" data-proj="${p.id}"><span class="dot" style="background:${p.color||'#2f7bff'}"></span><span class="pname">${esc(p.name)}</span>${isAdmin?`<span class="proj-del" data-delproj="${p.id}" title="Excluir grupo">✕</span>`:''}</button>`).join("");
   el('projList').querySelectorAll('[data-proj]').forEach(b=>b.onclick=()=>{VIEW={type:'board',mode:VIEW.mode};CURPROJ=b.dataset.proj;render();});
+  el('projList').querySelectorAll('[data-delproj]').forEach(x=>x.onclick=async(e)=>{
+    e.stopPropagation();
+    const pid=x.dataset.delproj, p=PROJECTS.find(pp=>pp.id===pid);
+    const n=TASKS.filter(t=>listIdsOfProj(pid).includes(t.list_id)).length;
+    const ok=await confirmModal(`Excluir o grupo "${p.name}"?${n?` Isso remove ${n} tarefa(s) dele.`:''} Não dá para desfazer.`,'Excluir');
+    if(!ok)return;
+    const {error,count}=await sb.from('projects').delete({count:'exact'}).eq('id',pid);
+    if(error){toast(error.message);return;}
+    if(count===0){toast('Sem permissão para excluir.');return;}
+    await loadAll();
+    if(CURPROJ===pid){CURPROJ=(PROJECTS[0]||{}).id||null;VIEW={type:'board',mode:VIEW.mode};}
+    renderShell();render();toast('Grupo excluído');
+  });
 }
 function mineTasks(){return TASKS.filter(t=>t.assignees.some(a=>a.user_id===ME.id));}
 function approveTasks(){return TASKS.filter(t=>t.status==='em_validacao'&&t.assignees.some(a=>a.user_id===ME.id&&a.role==='validador'));}
