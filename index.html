@@ -251,6 +251,7 @@ function showAuth(){el('loading').classList.add('hide');el('appScreen').classLis
 
 /* ---------- BOOT / DATA ---------- */
 async function boot(){
+ try{
   el('authScreen').classList.add('hide');
   const {data:{user}}=await sb.auth.getUser();
   if(!user){showAuth();return;}
@@ -263,17 +264,27 @@ async function boot(){
   el('loading').classList.add('hide');
   el('appScreen').classList.remove('hide');
   renderShell(); render();
+ }catch(err){
+  el('loading').classList.add('hide');
+  el('authScreen').classList.add('hide');
+  el('appScreen').classList.remove('hide');
+  el('content').innerHTML=`<div style="max-width:560px;margin:40px auto;background:#fff;border:1px solid var(--border);border-radius:12px;padding:24px">
+    <h2 style="color:var(--blocked);margin-bottom:10px">Ops, algo falhou ao carregar</h2>
+    <p style="color:var(--muted);font-size:13.5px;margin-bottom:14px">${esc(err.message||String(err))}</p>
+    <button class="btn-sm" onclick="location.reload()">Tentar de novo</button>
+    <button class="btn-ghost" style="margin-left:8px" id="errLogout">Sair</button></div>`;
+  const lo=document.getElementById('errLogout'); if(lo) lo.onclick=()=>sb.auth.signOut();
+  console.error('BOOT ERROR', err);
+ }
 }
 
 async function ensureWorkspace(){
-  let {data:ws}=await sb.from('workspaces').select('*').order('created_at').limit(1);
-  if(!ws||!ws.length){
-    const {data:nw,error}=await sb.from('workspaces').insert({name:'Concretiza',owner_id:ME.id}).select().single();
-    if(error){toast('Erro ao criar espaço: '+error.message);return;}
-    WS=nw;
-    const {data:proj}=await sb.from('projects').insert({workspace_id:WS.id,name:'Geral',color:'#2f7bff'}).select().single();
-    if(proj){ await sb.from('lists').insert({project_id:proj.id,name:'Tarefas'}); }
-  }else{ WS=ws[0]; }
+  // bootstrap via RPC SECURITY DEFINER (cria espaço + membro admin + projeto/lista, idempotente)
+  const {data:wsId,error}=await sb.rpc('bootstrap_my_workspace');
+  if(error) throw new Error('Falha ao preparar o espaço: '+error.message);
+  const {data:ws,error:e2}=await sb.from('workspaces').select('*').eq('id',wsId).single();
+  if(e2) throw new Error('Falha ao carregar o espaço: '+e2.message);
+  WS=ws;
 }
 
 async function loadAll(){
